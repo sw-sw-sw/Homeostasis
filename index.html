@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homeostasis</title>
+<style>
+/* 黒い地に、白く細い線だけで描く。
+   キャンバスは画面の短辺いっぱいの正方形で中央に置き、操作の案内と音のボタンを右下に浮かべる。 */
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#08090D;overflow:hidden}
+body{display:grid;place-items:center;font:13px/1.5 "Noto Serif JP",serif;color:#c9d2e0}
+main{position:relative}
+canvas{display:block;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.cap{position:fixed;left:16px;bottom:12px;right:16px;display:flex;justify-content:flex-end;align-items:center;gap:12px;pointer-events:none;opacity:.6}
+.cap span{display:flex;align-items:center;gap:12px}
+#snd{pointer-events:auto;min-height:44px;padding:0 14px;font:inherit;color:#dfe6f2;background:transparent;border:1px solid rgba(220,230,245,.45);border-radius:22px;cursor:pointer}
+#snd:focus-visible{outline:2px solid #dfe6f2;outline-offset:2px}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@500&display=swap">
+</head>
+<body>
+<main id="stage"></main>
+<div class="cap"><span>タップでひびが走る<button id="snd" type="button">音を出す</button></span></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
+<script src="sketch.js"></script>
+</body>
+</html>

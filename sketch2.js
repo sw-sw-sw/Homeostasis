@@ -1,0 +1,465 @@
+// Homeostasis — generative art (p5.js 1.9.4)
+// 世界座標は 1000×1000。画面の短辺に合わせて拡大縮小する。
+// index2.html から読み込まれる。p5.js のグローバルモードで動く。
+// sketch.js をもとに、スライダーで値をリアルタイムに変えられるようにし、BGM を加えた版。
+
+const WW = 1000, WH = 1000;
+const BG = [8, 9, 13];
+
+let bubble, S = 1;
+let tips = [], breathTags = [];
+let nextCreak = 0, breathFired = false, lastTap = 0;
+let agit = 0;          // 動揺。タップで溜まり、ゆっくり引いていく
+
+// スライダーで調整する値（index2.html のパネルから書き換える）。既定値は sketch.js と同じ見え方
+const DEFAULTS = {
+  hold: 7,      // ひびが消え始めるまでの秒数
+  smooth: 1,    // ひびのなめらかさ（大きいほどまっすぐ。1 が元の値）
+  len: 1,       // ひびの長さの倍率
+  ring: 0.7,    // ◯の線の太さ
+  jag: 1,       // ◯が歪むときのギザギザの強さの倍率
+  bgm: 0.5,     // BGM の音量
+};
+const P = Object.assign({}, DEFAULTS);
+
+const F = (c, a = 255) => fill(c[0], c[1], c[2], a);
+const hash = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+
+// 描画画面の右にパネルを置くので、その幅を除いた範囲で正方形の大きさを決める
+function canvasSize() {
+  const pn = document.getElementById('panel');
+  const pw = pn && !pn.classList.contains('hide') ? pn.offsetWidth + 20 : 0;
+  return Math.max(100, Math.min(windowWidth - pw, windowHeight));
+}
+
+window.setup = function () {
+  S = canvasSize();
+  pixelDensity(Math.min(2, displayDensity()));
+  const cnv = createCanvas(S, S);
+  cnv.parent('stage');
+  cnv.elt.addEventListener('pointerdown', onPointerDown);
+  cnv.elt.addEventListener('pointerup', unlockAudio);
+  cnv.elt.addEventListener('touchend', unlockAudio);
+  frameRate(60);
+  textFont('monospace');
+
+  bubble = new Bubble(WW * 0.5, WH * 0.5);
+  for (let i = 0; i < 3; i++) creakAt(random(WW), random(WH), false);
+  scheduleCreak();
+  background(...BG);
+};
+
+window.windowResized = function () {
+  S = canvasSize();
+  resizeCanvas(S, S);
+  background(...BG);
+};
+
+window.draw = function () {
+  scale(S / WW);
+  noStroke();
+  F(BG, 70);
+  rect(0, 0, WW, WH);
+
+  agit *= 0.9985;
+  const breath = sin(frameCount * 0.0105);
+  updateBreath(breath);
+  if (frameCount >= nextCreak) {
+    const big = random(1) < 0.18 + agit * 0.1;
+    creakAt(random(WW), random(WH), true, big);
+    if (random(1) < 0.5 + agit * 0.2) creakAt(random(WW), random(WH), false);
+    scheduleCreak();
+  }
+
+  push();
+  translate(WW / 2, WH / 2);
+  scale(1 + 0.004 * breath);
+  translate(-WW / 2, -WH / 2);
+
+  drawIce();
+  bubble.draw(breath);          // 膜はひびの上に浮かぶ
+  for (let i = breathTags.length - 1; i >= 0; i--) {
+    if (!breathTags[i].update()) breathTags.splice(i, 1); else breathTags[i].draw();
+  }
+  pop();
+};
+
+// タップ／クリック：ポインタイベントで直接受ける（iPhone・iPad でも確実に反応させる）
+function onPointerDown(e) {
+  e.preventDefault();
+  if (e.pointerType === 'mouse') unlockAudio();
+  const now = millis();
+  if (now - lastTap < 120) return;
+  lastTap = now;
+  const rect = e.currentTarget.getBoundingClientRect();
+  const x = constrain((e.clientX - rect.left) / rect.width * WW, 0, WW);
+  const y = constrain((e.clientY - rect.top) / rect.height * WH, 0, WH);
+  agit = Math.min(3, agit + 0.35);
+  creakAt(x, y, true, true, true);
+  const extra = 1 + floor(agit);
+  for (let i = 0; i < extra; i++) creakAt(random(WW), random(WH), false, false);
+  nextCreak = Math.min(nextCreak, frameCount + 10);
+}
+
+// iOS では、指を離した瞬間でないと音を有効にできない
+function unlockAudio() {
+  if (!actx) setSound(true);
+  else if (soundOn && actx.state !== 'running') actx.resume();
+}
+
+// ---------------- 割れそうで割れない膜 ----------------
+
+class Bubble {
+  constructor(x, y) {
+    this.x = x; this.y = y; this.R = 440;
+    this.impacts = [];   // ひびから受けた衝撃：その方向の縁が凹み、波打ちながら戻る
+  }
+  hit(px, py, amp, w, sign = 1) {
+    const a = Math.atan2(py - this.y, px - this.x);
+    const d = dist(px, py, this.x, this.y);
+    const near = constrain(map(Math.abs(d - this.R), 0, 600, 1.4, 0.35), 0.35, 1.4);
+    this.impacts.push({ a, amp: amp * near, w, age: 0, ph: random(TWO_PI), sg: sign });
+    if (this.impacts.length > 80) this.impacts.shift();
+  }
+  heartbeat() {
+    const p = (frameCount % 70) / 70;
+    return Math.exp(-sq((p - 0.08) * 28)) + 0.6 * Math.exp(-sq((p - 0.24) * 28));
+  }
+  edge(a, R, hb, vi = -1) {
+    const g = agit, t = frameCount;
+    const n = noise(cos(a) * 1.6 + 10, sin(a) * 1.6 + 10, t * (0.004 + 0.003 * g));
+    let r = R * (1 + (0.11 + 0.09 * g) * (n - 0.5) + (0.018 + 0.01 * g) * hb);
+    // 限界の震え：波はほとんど回らず、その場でゆっくり脈打つ
+    const m = noise(cos(a) * 2.2 + 40, sin(a) * 2.2 + 40, t * 0.003) * 2;   // 場所ごとに強弱をつける
+    r += R * (0.010 + 0.010 * g) * m * sin(a * 37 + t * 0.035) * sin(t * 0.05);
+    r += R * (0.010 + 0.016 * g) * sin(a * 11 - t * 0.02) * sin(t * 0.031 + 1);
+    r += R * (0.003 + 0.005 * g) * m * sin(a * 83 + t * 0.05) * sin(t * 0.07 + 2);
+    r += R * (0.0008 + 0.004 * g) * (Math.random() - 0.5);
+    // 頂点ごとの細かなギザギザ（ゆっくり入れ替わる）
+    const jt = vi >= 0 ? hash(vi, floor(t / 8)) : 0;
+    r += R * (0.004 + 0.003 * g) * jt;
+    // ひびの衝撃
+    for (const im of this.impacts) {
+      let d = a - im.a;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      const env = Math.exp(-(d * d) / (im.w * im.w));
+      const envJ = Math.exp(-(d * d) / (im.w * im.w * 2.2));
+      if (envJ < 0.01) continue;
+      const decay = Math.exp(-im.age / 150);
+      r -= im.sg * R * im.amp * decay * env * (0.6 + 0.4 * Math.cos(im.age * 0.06 + d * 9 + im.ph));
+    }
+    return r;
+  }
+  // 歪んだ場所の細かなギザギザ。一瞬鋭く現れ、約0.2秒で滑らかに戻る
+  jag(a, R, si) {
+    let r = 0;
+    for (const im of this.impacts) {
+      const fade = Math.exp(-im.age / 4);
+      if (fade < 0.02) continue;
+      let d = a - im.a;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      const envJ = Math.exp(-(d * d) / (im.w * im.w * 2.2));
+      if (envJ < 0.01) continue;
+      r += R * im.amp * 0.42 * P.jag * fade * envJ * hash(si, im.ph * 1000 + floor(im.age / 3));
+    }
+    return r;
+  }
+  draw(breath) {
+    const hb = this.heartbeat(), x = this.x, y = this.y;
+    const R = this.R = 440 * (1 + 0.08 * Math.sin(millis() / 4000 * TWO_PI));   // 4秒周期の呼吸
+    for (const im of this.impacts) im.age++;
+    this.impacts = this.impacts.filter(im => im.age < 700);
+    noFill();
+    // ひびと同じ太さ・同じ色の線
+    stroke(228, 240, 255, 115);
+    strokeWeight(P.ring);
+    // 輪郭は200点の折れ線。その間を細かく分割し、衝撃のギザギザだけを細かい刻みで乗せる
+    const N = 200, SUB = 4, base = [];
+    for (let i = 0; i <= N; i++) base.push(i < N ? this.edge(TWO_PI * i / N, R, hb, i) : 0);
+    base[N] = base[0];
+    beginShape();
+    for (let i = 0; i < N; i++) {
+      for (let s = 0; s < SUB; s++) {
+        const u = s / SUB, a = TWO_PI * (i + u) / N;
+        const r = base[i] + (base[i + 1] - base[i]) * u + this.jag(a, R, i * SUB + s);
+        vertex(x + cos(a) * r, y + sin(a) * r);
+      }
+    }
+    endShape(CLOSE);
+  }
+}
+
+// ---------------- 薄氷と緊張の膜 ----------------
+
+// ひびは「出来事（event）」ごとに線分を記録する。
+// 走り終えてしばらく経つと、走ったときと同じ速さで逆再生のように縮んで消える（無音）。
+// ひびが入ってから縮み始めるまでの時間は P.hold（秒）で決まる
+const NB = 16;               // 線幅のまとめ数
+let events = [];
+
+function randomScar() {
+  for (let n = 0; n < 6; n++) {
+    const e = random(events);
+    if (e && e.segs.length) { const s = random(e.segs); return [s[2], s[3]]; }
+  }
+  return null;
+}
+
+function creakAt(px, py, withShake, big = false, anchored = false) {
+  if (!anchored && events.length > 3 && random(1) < 0.65) {
+    const p = randomScar(); if (p) { px = p[0]; py = p[1]; }
+  }
+  bubble.hit(px, py, big ? 0.07 + agit * 0.015 : 0.025, big ? 0.55 : 0.32);
+  const ev = { segs: [], tips: 0, E: null, R0: null, S: frameCount };
+  events.push(ev);
+  const k = floor(random(big ? 5 : 3, big ? 10 : 7));
+  for (let i = 0; i < k; i++) {
+    tips.push(new CrackTip(ev, px, py, random(TWO_PI),
+      random(big ? 140 : 70, big ? 420 : 260) * P.len, random(big ? 0.9 : 0.55, big ? 1.5 : 1.0)));
+  }
+  if (withShake) {
+    creakSound(big, px);
+  }
+}
+
+function scheduleCreak() {
+  // 時間がたつほど、そして動揺が大きいほど、軋みの間隔は詰まっていく
+  const base = Math.max(10, 120 - frameCount / 40) / (1 + agit * 1.5);
+  nextCreak = frameCount + Math.max(4, floor(base * random(0.5, 1.5)));
+}
+
+function drawIce() {
+  const born = [];
+  for (let i = tips.length - 1; i >= 0; i--) {
+    if (!tips[i].grow(born)) { tips[i].ev.tips--; tips.splice(i, 1); }
+  }
+  tips.push(...born);
+
+  const f = frameCount;
+  const paths = [];
+  for (let b = 0; b < NB; b++) paths.push(new Path2D());
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i];
+    if (ev.E === null && ev.tips <= 0) { ev.E = f; ev.R0 = Math.max(f + 20, ev.S + Math.round(P.hold * 60)); }
+    if (ev.R0 !== null && f > ev.R0) {
+      // 逆再生：後から生まれた線分ほど先に消える
+      const cutoff = ev.E - (f - ev.R0);
+      while (ev.segs.length && ev.segs[ev.segs.length - 1][4] > cutoff) ev.segs.pop();
+      if (!ev.segs.length) { events.splice(i, 1); continue; }
+    }
+    for (const s of ev.segs) {
+      const p = paths[s[5]];
+      p.moveTo(s[0], s[1]); p.lineTo(s[2], s[3]);
+    }
+  }
+  const ctx = drawingContext;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(228,240,255,0.45)';
+  ctx.lineCap = 'butt';
+  for (let b = 0; b < NB; b++) {
+    ctx.lineWidth = 0.3 + b * 0.1;
+    ctx.stroke(paths[b]);
+  }
+  ctx.restore();
+
+}
+
+class CrackTip {
+  constructor(ev, x, y, a, maxLen, w) {
+    Object.assign(this, { ev, x, y, a, maxLen, w });
+    this.len = 0; this.seed = random(1000); this.cool = 0;
+    ev.tips++;
+  }
+  grow(born) {
+    for (let k = 0; k < 3; k++) {
+      const step = random(2.2, 4.8);
+      const rough = Math.max(0, 2 - P.smooth);                           // なめらかさ 1 で元の曲がり方、2 でまっすぐ
+      this.a += ((noise(this.x * 0.01, this.y * 0.01, this.seed) - 0.5) * 0.28 + random(-0.26, 0.26)) * rough;
+      if (random(1) < 0.06 * Math.min(1, rough)) this.a += random(-0.5, 0.5) * rough;   // ときどき鋭く折れる
+      const zig = random(-1.1, 1.1) * rough;                               // 進路は保ったまま、横にわずかにぶれる
+      const nx = this.x + cos(this.a) * step - sin(this.a) * zig;
+      const ny = this.y + sin(this.a) * step + cos(this.a) * zig;
+      const taper = 1 - (this.len / this.maxLen) * 0.65;
+      const wb = constrain(Math.round((Math.max(0.3, this.w * taper) - 0.3) / 0.1), 0, NB - 1);
+      this.ev.segs.push([this.x, this.y, nx, ny, frameCount, wb]);
+      this.x = nx; this.y = ny; this.len += step;
+      // 膜に触れたひびは、その場所を大きく歪ませる（押し込むか、引き裂くように突き出す）
+      if (this.cool > 0) this.cool--;
+      else if (Math.abs(dist(nx, ny, bubble.x, bubble.y) - bubble.R) < 7) {
+        bubble.hit(nx, ny, random(0.05, 0.09) * (0.6 + this.w * 0.5), random(0.16, 0.3), random(1) < 0.7 ? 1 : -1);
+        this.cool = 25;
+      }
+      if (random(1) < 0.045 && this.w > 0.3 && tips.length + born.length < 420) {
+        born.push(new CrackTip(this.ev, nx, ny, this.a + random(0.5, 1.3) * (random(1) < 0.5 ? 1 : -1),
+          (this.maxLen - this.len) * random(0.4, 0.8), this.w * 0.72));
+      }
+      if (this.len >= this.maxLen || nx < -10 || nx > WW + 10 || ny < -10 || ny > WH + 10) return false;
+    }
+    return true;
+  }
+}
+
+// 次の呼吸さえも値踏みされる
+function updateBreath(breath) {
+  if (breath > 0.999 && !breathFired) {
+    breathFired = true;
+    const v = 0.01 * Math.pow(1.0006, frameCount / 10);
+    const k = floor(random(1, 4));
+    for (let i = 0; i < k; i++)
+      breathTags.push(new BreathTag(random(WW * 0.2, WW * 0.8), random(WH * 0.9, WH * 0.94), v * random(0.97, 1.05)));
+  }
+  if (breath < 0.9) breathFired = false;
+}
+
+class BreathTag {
+  constructor(x, y, v) { this.x = x; this.y = y; this.v = v; this.age = 0; this.a = 0; }
+  update() {
+    this.age++; this.y -= 0.15;
+    this.a = this.age < 30 ? this.age * 6 : Math.max(0, 180 - (this.age - 30) * 1.3);
+    return this.age < 200;
+  }
+  draw() {
+    textAlign(CENTER, CENTER); textSize(11); noStroke();
+    fill(210, 225, 255, this.a); text(this.v.toFixed(4), this.x, this.y);
+    noFill(); stroke(210, 225, 255, this.a * 0.4); strokeWeight(1);
+    ellipse(this.x, this.y + 12, 5, 5);
+  }
+}
+
+// ---------------- 音（Web Audio で合成） ----------------
+
+let actx = null, master = null, verb = null, soundOn = false, lastSound = 0;
+
+function makeImpulse(sec) {
+  const sr = actx.sampleRate, n = Math.floor(sr * sec);
+  const buf = actx.createBuffer(2, n, sr);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+  }
+  return buf;
+}
+
+function initAudio() {
+  if (actx) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  actx = new AC();
+  const comp = actx.createDynamicsCompressor();
+  master = actx.createGain();
+  master.gain.value = 0;
+  master.connect(comp); comp.connect(actx.destination);
+  verb = actx.createConvolver();
+  verb.buffer = makeImpulse(2.4);
+  const vg = actx.createGain(); vg.gain.value = 0.55;
+  verb.connect(vg); vg.connect(master);
+}
+
+function out(node, px, wet = 0.3) {
+  let n = node;
+  if (actx.createStereoPanner) {
+    const p = actx.createStereoPanner();
+    p.pan.value = constrain((px / WW) * 2 - 1, -0.9, 0.9);
+    node.connect(p); n = p;
+  }
+  n.connect(master);
+  const s = actx.createGain(); s.gain.value = wet;
+  n.connect(s); s.connect(verb);
+}
+
+// 氷が割れる音：鋭い破断音 → 微小な破断が連なるパチパチ音
+function creakSound(big, px = WW / 2) {
+  if (!soundOn || !actx) return;
+  const now = actx.currentTime;
+  if (now - lastSound < 0.07) return;
+  lastSound = now;
+  const sr = actx.sampleRate;
+  const dur = big ? random(1.4, 2.2) : random(0.35, 0.9);
+  const n = Math.floor(sr * dur);
+  const buf = actx.createBuffer(1, n, sr), d = buf.getChannelData(0);
+  const rnd = () => Math.random() * 2 - 1;
+  const click = (t0, amp, tauSec) => {
+    const tau = Math.max(1, sr * tauSec), len = Math.floor(tau * 6);
+    for (let i = 0; i < len && t0 + i < n; i++) d[t0 + i] += amp * rnd() * Math.exp(-i / tau);
+  };
+
+  // 1) 破断の瞬間：密集した数発のクリック
+  const snaps = big ? 5 + floor(random(5)) : 2 + floor(random(3));
+  for (let k = 0; k < snaps; k++) {
+    click(Math.floor(sr * random(0, big ? 0.03 : 0.015)), random(0.6, 1.0) * (k === 0 ? 1.3 : 1), random(0.0002, 0.0012));
+  }
+
+  // 2) 微小破断の連鎖：最初は密に、だんだんまばらに。大半は小さく、たまに大きい
+  const rate0 = big ? random(500, 900) : random(250, 550);
+  const tauRate = big ? random(0.25, 0.5) : random(0.08, 0.2);
+  let t = sr * 0.005;
+  while (t < n) {
+    const sec = t / sr;
+    const rate = rate0 * Math.exp(-sec / tauRate) + (big ? 12 : 4);
+    t += sr * (-Math.log(1 - Math.random()) / rate);
+    const amp = Math.pow(Math.random(), 3) * 0.7 * Math.exp(-sec / (tauRate * 3));
+    click(Math.floor(t), amp, random(0.00005, 0.0004));
+  }
+
+  // 正規化して、端を軽くフェード
+  let peak = 0;
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(d[i]));
+  const k = peak > 0 ? 0.95 / peak : 1;
+  const fade = Math.floor(sr * 0.05);
+  for (let i = 0; i < n; i++) d[i] *= k * (i > n - fade ? (n - i) / fade : 1);
+
+  const src = actx.createBufferSource(); src.buffer = buf;
+  const hp = actx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = big ? 180 : 260;
+  const pk = actx.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = random(1800, 3200); pk.Q.value = 1.2; pk.gain.value = 4;
+  const g = actx.createGain(); g.gain.value = (big ? 0.85 : 0.45) * random(0.75, 1);
+  src.connect(hp); hp.connect(pk); pk.connect(g);
+  out(g, px, big ? 0.22 : 0.14);
+  src.start(now);
+}
+
+function setSound(on) {
+  if (on) {
+    initAudio();
+    if (actx) {
+      if (actx.state !== 'running') actx.resume();
+      const b = actx.createBufferSource(); b.buffer = actx.createBuffer(1, 1, 22050);   // iOS の音声ロック解除
+      b.connect(actx.destination); b.start(0);
+    }
+  }
+  soundOn = on && !!actx;
+  if (actx) master.gain.setTargetAtTime(soundOn ? 0.9 : 0, actx.currentTime, 0.25);
+  // BGM はひびの音と一緒にオン／オフする
+  const bgm = document.getElementById('bgm');
+  if (bgm) {
+    bgm.volume = P.bgm;
+    if (soundOn) { const pr = bgm.play(); if (pr) pr.catch(() => {}); }
+    else bgm.pause();
+  }
+  document.getElementById('snd').textContent = soundOn ? '音を消す' : '音を出す';
+}
+document.getElementById('snd').addEventListener('click', e => { e.stopPropagation(); setSound(!soundOn); });
+
+// ---------------- 調整パネル ----------------
+
+// data-k の名前で P を書き換える。値は表示欄にも出す
+function initPanel() {
+  const inputs = document.querySelectorAll('#panel input[type=range]');
+  const show = el => { const o = el.parentElement.querySelector('output'); if (o) o.textContent = (+el.value).toFixed(+el.dataset.d || 2) + (el.dataset.u || ''); };
+  inputs.forEach(el => {
+    el.value = P[el.dataset.k]; show(el);
+    el.addEventListener('input', () => {
+      P[el.dataset.k] = +el.value; show(el);
+      if (el.dataset.k === 'bgm') document.getElementById('bgm').volume = P.bgm;
+    });
+  });
+  document.getElementById('reset').addEventListener('click', () => {
+    Object.assign(P, DEFAULTS);
+    inputs.forEach(el => { el.value = P[el.dataset.k]; show(el); });
+    document.getElementById('bgm').volume = P.bgm;
+  });
+  // H キーでパネルを隠す／出す（展示のとき用）
+  window.addEventListener('keydown', e => {
+    if (e.key === 'h' || e.key === 'H') { document.getElementById('panel').classList.toggle('hide'); windowResized(); }
+  });
+}
+initPanel();
