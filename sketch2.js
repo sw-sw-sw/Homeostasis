@@ -19,6 +19,7 @@ const DEFAULTS = {
   grow: 1,      // ひびが伸びる速さの倍率（1 で 1フレームに3歩）
   shrink: 1,    // ひびが縮んで消える速さの倍率（1 で伸びたときと同じ速さ）
   freq: 1,      // 自動でひびが入る頻度の倍率（2 で間隔が半分）
+  root: 1.75,   // ひびの根元（起点から最初に枝分かれするまで）の太さの倍率
   ring: 0.7,    // ◯の線の太さ
   jag: 1,       // ◯が歪むときのギザギザの強さの倍率
   bgm: 0.5,     // BGM の音量
@@ -198,7 +199,7 @@ class Bubble {
 // ひびは「出来事（event）」ごとに線分を記録する。
 // 走り終えてしばらく経つと、走ったときと同じ速さで逆再生のように縮んで消える（無音）。
 // ひびが入ってから縮み始めるまでの時間は P.hold（秒）で決まる
-const NB = 16;               // 線幅のまとめ数
+const NB = 40;               // 線幅のまとめ数（0.3〜4.2 を 0.1 刻み。根元を太くしても収まるよう広げた）
 let events = [];
 
 function randomScar() {
@@ -218,8 +219,10 @@ function creakAt(px, py, withShake, big = false, anchored = false) {
   events.push(ev);
   const k = floor(random(big ? 5 : 3, big ? 10 : 7));
   for (let i = 0; i < k; i++) {
-    tips.push(new CrackTip(ev, px, py, random(TWO_PI),
-      random(big ? 140 : 70, big ? 420 : 260) * P.len, random(big ? 0.9 : 0.55, big ? 1.5 : 1.0)));
+    const t = new CrackTip(ev, px, py, random(TWO_PI),
+      random(big ? 140 : 70, big ? 420 : 260) * P.len, random(big ? 0.9 : 0.55, big ? 1.5 : 1.0));
+    t.root = true;
+    tips.push(t);
   }
   if (withShake) {
     creakSound(big, px);
@@ -276,6 +279,7 @@ class CrackTip {
   constructor(ev, x, y, a, maxLen, w) {
     Object.assign(this, { ev, x, y, a, maxLen, w });
     this.len = 0; this.seed = random(1000); this.cool = 0; this.acc = 0;
+    this.root = false;   // 起点から伸びる最初の先端だけ true。最初に枝分かれしたら false になる
     ev.tips++;
   }
   grow(born) {
@@ -292,7 +296,8 @@ class CrackTip {
       const nx = this.x + cos(this.a) * step - sin(this.a) * zig;
       const ny = this.y + sin(this.a) * step + cos(this.a) * zig;
       const taper = 1 - (this.len / this.maxLen) * 0.65;
-      const wb = constrain(Math.round((Math.max(0.3, this.w * taper) - 0.3) / 0.1), 0, NB - 1);
+      const lw = Math.max(0.3, this.w * taper) * (this.root ? P.root : 1);   // 根元は P.root 倍の太さ
+      const wb = constrain(Math.round((lw - 0.3) / 0.1), 0, NB - 1);
       this.ev.segs.push([this.x, this.y, nx, ny, frameCount, wb]);
       this.x = nx; this.y = ny; this.len += step;
       // 膜に触れたひびは、その場所を大きく歪ませる（押し込むか、引き裂くように突き出す）
@@ -302,6 +307,7 @@ class CrackTip {
         this.cool = 25;
       }
       if (random(1) < 0.045 && this.w > 0.3 && tips.length + born.length < 420) {
+        this.root = false;   // 最初の枝分かれから先は元の太さに戻す
         born.push(new CrackTip(this.ev, nx, ny, this.a + random(0.5, 1.3) * (random(1) < 0.5 ? 1 : -1),
           (this.maxLen - this.len) * random(0.4, 0.8), this.w * 0.72));
       }
