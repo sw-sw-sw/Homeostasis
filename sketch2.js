@@ -18,6 +18,7 @@ const DEFAULTS = {
   len: 1,       // ひびの長さの倍率
   grow: 1,      // ひびが伸びる速さの倍率（1 で 1フレームに3歩）
   shrink: 1,    // ひびが縮んで消える速さの倍率（1 で伸びたときと同じ速さ）
+  freq: 1,      // 自動でひびが入る頻度の倍率（2 で間隔が半分）
   ring: 0.7,    // ◯の線の太さ
   jag: 1,       // ◯が歪むときのギザギザの強さの倍率
   bgm: 0.5,     // BGM の音量
@@ -227,7 +228,8 @@ function creakAt(px, py, withShake, big = false, anchored = false) {
 function scheduleCreak() {
   // 時間がたつほど、そして動揺が大きいほど、軋みの間隔は詰まっていく
   const base = Math.max(10, 120 - frameCount / 40) / (1 + agit * 1.5);
-  nextCreak = frameCount + Math.max(4, floor(base * random(0.5, 1.5)));
+  // P.freq 倍の頻度にする（間隔を P.freq で割る）
+  nextCreak = frameCount + Math.max(1, floor(Math.max(4, base * random(0.5, 1.5)) / P.freq));
 }
 
 function drawIce() {
@@ -459,16 +461,99 @@ function initPanel() {
     el.addEventListener('input', () => {
       P[el.dataset.k] = +el.value; show(el);
       if (el.dataset.k === 'bgm') document.getElementById('bgm').volume = P.bgm;
+      if (el.dataset.k === 'freq') scheduleCreak();   // 頻度を変えたらすぐ次のひびの時刻を決め直す
     });
   });
-  document.getElementById('reset').addEventListener('click', () => {
-    Object.assign(P, DEFAULTS);
+  // P の値をスライダーと音量に反映する
+  const apply = vals => {
+    for (const k in DEFAULTS) if (typeof vals[k] === 'number' && isFinite(vals[k])) P[k] = vals[k];
     inputs.forEach(el => { el.value = P[el.dataset.k]; show(el); });
     document.getElementById('bgm').volume = P.bgm;
-  });
+    scheduleCreak();
+  };
+  document.getElementById('reset').addEventListener('click', () => apply(DEFAULTS));
+  initPresets(apply);
   // H キーでパネルを隠す／出す（展示のとき用）
   window.addEventListener('keydown', e => {
     if (e.key === 'h' || e.key === 'H') { document.getElementById('panel').classList.toggle('hide'); windowResized(); }
   });
 }
+
+// ---------------- プリセット（3つのスロット） ----------------
+// スロットの中身はブラウザ（localStorage）に残り、テキストファイル（JSON 形式）に書き出し・読み込みもできる。
+// Chrome・Edge では一度「保存先を選ぶ」と、以後スロットに保存するたびにそのファイルへ自動で書き込む。
+// それ以外のブラウザでは「書き出す」でテキストファイルをダウンロードする。
+
+const PRESET_KEY = 'homeostasis-presets';
+const PRESET_FILE = 'homeostasis-presets.txt';
+let presets = [null, null, null];
+let fileHandle = null;
+
+function presetText() {
+  return JSON.stringify({ app: 'Homeostasis', version: 1, savedAt: new Date().toISOString(), slots: presets }, null, 2) + '\n';
+}
+
+async function writeFile() {
+  if (!fileHandle) return false;
+  try {
+    const w = await fileHandle.createWritable();
+    await w.write(presetText()); await w.close();
+    return true;
+  } catch (e) { console.warn(e); return false; }
+}
+
+function downloadFile() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([presetText()], { type: 'text/plain' }));
+  a.download = PRESET_FILE;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function initPresets(apply) {
+  const status = document.getElementById('pstatus');
+  const say = t => { status.textContent = t; };
+  try { const v = JSON.parse(localStorage.getItem(PRESET_KEY)); if (v && Array.isArray(v.slots)) presets = v.slots.slice(0, 3).concat([null, null, null]).slice(0, 3); } catch (e) {}
+  const keep = () => { try { localStorage.setItem(PRESET_KEY, presetText()); } catch (e) {} };
+  const mark = () => document.querySelectorAll('#presets [data-load]').forEach(b => { b.disabled = !presets[+b.dataset.load]; });
+  mark();
+
+  document.querySelectorAll('#presets [data-save]').forEach(b => b.addEventListener('click', async () => {
+    const i = +b.dataset.save;
+    presets[i] = Object.assign({}, P);
+    keep(); mark();
+    say((await writeFile()) ? `スロット${i + 1}に保存し、ファイルにも書き込みました` : `スロット${i + 1}に保存しました`);
+  }));
+  document.querySelectorAll('#presets [data-load]').forEach(b => b.addEventListener('click', () => {
+    const i = +b.dataset.load;
+    if (presets[i]) { apply(presets[i]); say(`スロット${i + 1}を読み込みました`); }
+  }));
+
+  // 書き出す：Chrome・Edge では保存先を選び、以後は自動で書き込む。それ以外はダウンロード
+  document.getElementById('pexport').addEventListener('click', async () => {
+    if (window.showSaveFilePicker) {
+      try {
+        fileHandle = await window.showSaveFilePicker({ suggestedName: PRESET_FILE, types: [{ description: 'テキスト', accept: { 'text/plain': ['.txt'] } }] });
+        if (await writeFile()) say('ファイルに書き込みました。以後、保存するたびに自動で書き込みます');
+        return;
+      } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    downloadFile(); say(`${PRESET_FILE} をダウンロードしました`);
+  });
+
+  // 読み込む：書き出したテキストファイルからスロットを復元する
+  const fin = document.getElementById('pfile');
+  document.getElementById('pimport').addEventListener('click', () => fin.click());
+  fin.addEventListener('change', async () => {
+    const f = fin.files[0]; fin.value = '';
+    if (!f) return;
+    try {
+      const v = JSON.parse(await f.text());
+      if (!v || !Array.isArray(v.slots)) throw new Error('slots がない');
+      presets = v.slots.slice(0, 3).concat([null, null, null]).slice(0, 3);
+      keep(); mark(); say(`${f.name} からスロットを読み込みました`);
+    } catch (e) { say('読み込めませんでした（形式が違います）'); }
+  });
+}
+
 initPanel();
