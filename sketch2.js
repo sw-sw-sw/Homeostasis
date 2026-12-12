@@ -1,9 +1,9 @@
 // Homeostasis — generative art (p5.js 1.9.4)
-// 世界座標は 1000×1000。画面の短辺に合わせて拡大縮小する。
+// 世界座標は 16:9（約1778×1000）。パネルを除いた範囲に収まるよう拡大縮小する。
 // index2.html から読み込まれる。p5.js のグローバルモードで動く。
 // sketch.js をもとに、スライダーで値をリアルタイムに変えられるようにし、BGM を加えた版。
 
-const WW = 1000, WH = 1000;
+const WH = 1000, WW = WH * 16 / 9;   // 16:9。高さ 1000 を基準にし、膜の大きさは元の版と同じ
 const BG = [8, 9, 13];
 
 let bubble, S = 1;
@@ -32,13 +32,14 @@ const hash = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453;
 function canvasSize() {
   const pn = document.getElementById('panel');
   const pw = pn && !pn.classList.contains('hide') ? pn.offsetWidth + 20 : 0;
-  return Math.max(100, Math.min(windowWidth - pw, windowHeight));
+  // S はキャンバスの幅。高さは S × 9/16
+  return Math.max(160, Math.min(windowWidth - pw, windowHeight * 16 / 9));
 }
 
 window.setup = function () {
   S = canvasSize();
   pixelDensity(Math.min(2, displayDensity()));
-  const cnv = createCanvas(S, S);
+  const cnv = createCanvas(S, S * 9 / 16);
   cnv.parent('stage');
   cnv.elt.addEventListener('pointerdown', onPointerDown);
   cnv.elt.addEventListener('pointerup', unlockAudio);
@@ -54,7 +55,7 @@ window.setup = function () {
 
 window.windowResized = function () {
   S = canvasSize();
-  resizeCanvas(S, S);
+  resizeCanvas(S, S * 9 / 16);
   background(...BG);
 };
 
