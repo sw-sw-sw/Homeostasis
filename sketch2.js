@@ -16,6 +16,8 @@ const DEFAULTS = {
   hold: 7,      // ひびが消え始めるまでの秒数
   smooth: 1,    // ひびのなめらかさ（大きいほどまっすぐ。1 が元の値）
   len: 1,       // ひびの長さの倍率
+  grow: 1,      // ひびが伸びる速さの倍率（1 で 1フレームに3歩）
+  shrink: 1,    // ひびが縮んで消える速さの倍率（1 で伸びたときと同じ速さ）
   ring: 0.7,    // ◯の線の太さ
   jag: 1,       // ◯が歪むときのギザギザの強さの倍率
   bgm: 0.5,     // BGM の音量
@@ -243,7 +245,10 @@ function drawIce() {
     if (ev.E === null && ev.tips <= 0) { ev.E = f; ev.R0 = Math.max(f + 20, ev.S + Math.round(P.hold * 60)); }
     if (ev.R0 !== null && f > ev.R0) {
       // 逆再生：後から生まれた線分ほど先に消える
-      const cutoff = ev.E - (f - ev.R0);
+      // 縮む速さは P.shrink 倍。途中でスライダーを動かしても飛ばないよう、毎フレーム少しずつ進める
+      if (ev.cut === undefined) ev.cut = ev.E;
+      ev.cut -= P.shrink;
+      const cutoff = ev.cut;
       while (ev.segs.length && ev.segs[ev.segs.length - 1][4] > cutoff) ev.segs.pop();
       if (!ev.segs.length) { events.splice(i, 1); continue; }
     }
@@ -267,11 +272,15 @@ function drawIce() {
 class CrackTip {
   constructor(ev, x, y, a, maxLen, w) {
     Object.assign(this, { ev, x, y, a, maxLen, w });
-    this.len = 0; this.seed = random(1000); this.cool = 0;
+    this.len = 0; this.seed = random(1000); this.cool = 0; this.acc = 0;
     ev.tips++;
   }
   grow(born) {
-    for (let k = 0; k < 3; k++) {
+    // 1フレームに進む歩数は 3 × P.grow。端数は次のフレームに持ち越す
+    this.acc += 3 * P.grow;
+    const steps = Math.floor(this.acc);
+    this.acc -= steps;
+    for (let k = 0; k < steps; k++) {
       const step = random(2.2, 4.8);
       const rough = Math.max(0, 2 - P.smooth);                           // なめらかさ 1 で元の曲がり方、2 でまっすぐ
       this.a += ((noise(this.x * 0.01, this.y * 0.01, this.seed) - 0.5) * 0.28 + random(-0.26, 0.26)) * rough;
