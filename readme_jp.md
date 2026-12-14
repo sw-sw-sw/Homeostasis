@@ -14,10 +14,10 @@ Becoming。
 それは完成された存在（Being）ではなく、絶えず変化し、何者かになりつつある途上である。
 
 preview  
-https://cosmotechnics-lab.github.io/agony_of_evolution/
+https://sw-sw-sw.github.io/agony_of_evolution/
 
 For parameter adjustment  
-https://cosmotechnics-lab.github.io/agony_of_evolution/_index.html
+https://sw-sw-sw.github.io/agony_of_evolution/_index.html
 
 English: [README.md](README.md)
 

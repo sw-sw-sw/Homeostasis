@@ -14,10 +14,10 @@ Becoming.
 Not a completed being (Being), but something always on the way: ceaselessly changing, becoming something.
 
 preview  
-https://cosmotechnics-lab.github.io/agony_of_evolution/
+https://sw-sw-sw.github.io/agony_of_evolution/
 
 For parameter adjustment  
-https://cosmotechnics-lab.github.io/agony_of_evolution/_index.html
+https://sw-sw-sw.github.io/agony_of_evolution/_index.html
 
 日本語: [readme_jp.md](readme_jp.md)
 
