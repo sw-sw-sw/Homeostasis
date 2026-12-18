@@ -1,8 +1,8 @@
 // Agony of Evolution — generative art (p5.js 1.9.4)
 // 世界座標は 16:9（約1778×1000）。パネルを除いた範囲に収まるよう拡大縮小する。
-// index.html（完成版・UI なし）と _index.html（調整パネル付き）から読み込まれる。p5.js のグローバルモードで動く。
-// ページに #panel があれば調整版、なければ完成版として動く。
-// スライダーで値をリアルタイムに変えられるようにし、BGM・プリセット・タイムラインを加えた版。
+// index.html（Play・完成版）、_index.html（Edit・パターンを作る）、arrange.html（Arrange・BGM に並べる）から読み込まれる。
+// p5.js のグローバルモードで動く。どの画面かは <body data-mode> で決まる。
+// データは patterns/＜作者_名前＞.json（1パターン1ファイル）と timeline.json（BGM のどこでどのパターンにするか）。
 
 const WH = 1000, WW = WH * 16 / 9;   // 16:9。高さ 1000 を基準にし、膜の大きさは元の版と同じ
 const BG = [8, 9, 13];
@@ -12,33 +12,42 @@ let tips = [];
 let nextCreak = 0, lastTap = 0;
 let agit = 0;          // 動揺。タップで溜まり、ゆっくり引いていく
 
-// スライダーで調整する値（index.html のパネルから書き換える）
-const DEFAULTS = {
-  hold: 7,      // ひびが消え始めるまでの秒数
-  smooth: 1,    // ひびのなめらかさ（大きいほどまっすぐ。1 が元の値）
-  len: 1,       // ひびの長さの倍率
-  grow: 1,      // ひびが伸びる速さの倍率（1 で 1フレームに3歩）
-  shrink: 1,    // ひびが縮んで消える速さの倍率（1 で伸びたときと同じ速さ）
-  freq: 1,      // 自動でひびが入る頻度の倍率（2 で間隔が半分）
-  spread: 90,   // 自動のひびの起点が◯の縁からどれだけ散らばるか（正規分布の標準偏差。世界座標、高さ=1000）。500 で元の版と同じ一様分布
-  gap: 1.5,     // ひびとひびの最短間隔（秒）。0 より大きいと、同時に複数のひびは入らない
-  branch: 0.6,  // 枝分かれの多さの倍率（1 で元の細かさ）
-  root: 1.75,   // ひびの根元（起点から最初に枝分かれするまで）の太さの倍率
-  vary: 0.6,    // 消えるときの速さのばらつき（0 で枝ごとの差なし）
-  fade: 0.6,    // 消えながら細く・薄くなる強さ（0 で太さも濃さも変わらない）
-  ring: 0.7,    // ◯の線の太さ
-  jag: 1,       // ◯が歪むときのギザギザの強さの倍率
-  wobble: 0.5,  // ◯の輪郭の細かな揺らぎ（ビヨビヨ感）の倍率（1 で元の強さ）
-  bgm: 0.5,     // BGM の音量
-  xfade: 3,     // タイムラインでプリセットが切り替わるときにかける秒数
-};
+// 調整できる値。k は名前、min〜max は Edit 画面のスライダーの範囲（取り込むときの確認にも使う）
+// mix: true の値（音量）はパターンではなく、timeline.json の mix に入る
+const PARAMS = [
+  { k: 'hold',   def: 7,    min: 0,   max: 30, step: 0.5,  d: 1, u: ' 秒', label: 'ヒビが消えるまでの時間' },          // ひびが消え始めるまでの秒数
+  { k: 'smooth', def: 1,    min: 0,   max: 2,  step: 0.05,            label: 'ヒビのなめらかさ' },              // 大きいほどまっすぐ。1 が元の値
+  { k: 'len',    def: 1,    min: 0.1, max: 4,  step: 0.05,       u: ' 倍', label: 'ヒビの長さ' },
+  { k: 'branch', def: 0.6,  min: 0,   max: 3,  step: 0.05,       u: ' 倍', label: 'ヒビの分岐の多さ' },          // 1 で元の細かさ
+  { k: 'root',   def: 1.75, min: 1,   max: 3,  step: 0.05,       u: ' 倍', label: 'ヒビの根元の太さ' },          // 起点から最初に枝分かれするまでの太さ
+  { k: 'grow',   def: 1,    min: 0.1, max: 5,  step: 0.05,       u: ' 倍', label: 'ヒビが伸びるスピード' },      // 1 で 1フレームに3歩
+  { k: 'shrink', def: 1,    min: 0.1, max: 10, step: 0.1,        u: ' 倍', label: 'ヒビが縮むスピード' },        // 1 で伸びたときと同じ速さ
+  { k: 'vary',   def: 0.6,  min: 0,   max: 1,  step: 0.01,            label: '消えるときのばらつき' },          // 0 で枝ごとの差なし
+  { k: 'fade',   def: 0.6,  min: 0,   max: 1,  step: 0.01,            label: '消えながら細く・薄く' },          // 0 で太さも濃さも変わらない
+  { k: 'freq',   def: 1,    min: 0.1, max: 5,  step: 0.05,       u: ' 倍', label: '自動でヒビが入る頻度' },      // 2 で間隔が半分
+  { k: 'spread', def: 90,   min: 10,  max: 500, step: 5,   d: 0,      label: '◯の縁からの散らばり' },          // 起点の◯の縁からの散らばり（正規分布の標準偏差）。500 で一様分布
+  { k: 'gap',    def: 1.5,  min: 0,   max: 6,  step: 0.1,  d: 1, u: ' 秒', label: 'ヒビとヒビの最短間隔' },    // 0 より大きいと、同時に複数のひびは入らない
+  { k: 'ring',   def: 0.7,  min: 0,   max: 6,  step: 0.1,             label: '◯の線の太さ' },
+  { k: 'wobble', def: 0.5,  min: 0,   max: 2,  step: 0.05,       u: ' 倍', label: '◯の細かな揺らぎ' },          // ビヨビヨ感。1 で元の強さ
+  { k: 'jag',    def: 1,    min: 0,   max: 5,  step: 0.05,       u: ' 倍', label: '◯が歪むときのギザギザ度' },
+  { k: 'bgm',    def: 0.5,  min: 0,   max: 1,  step: 0.01, mix: true, label: 'BGM の音量' },
+  { k: 'se',     def: 1,    min: 0,   max: 1,  step: 0.01, mix: true, label: '効果音（ひびの音）の音量' },
+];
+const DEFAULTS = Object.fromEntries(PARAMS.map(p => [p.k, p.def]));
+const PATTERN_KEYS = PARAMS.filter(p => !p.mix).map(p => p.k);
 const P = Object.assign({}, DEFAULTS);
+// どの画面か：edit（_index.html）、arrange（arrange.html）、play（index.html、完成版）
+const MODE = document.body.dataset.mode || 'play';
 
 const F = (c, a = 255) => fill(c[0], c[1], c[2], a);
 const hash = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
 
 // 描画画面の右にパネルを置くので、その幅を除いた範囲で正方形の大きさを決める
 function canvasSize() {
+  const st = document.getElementById('stage');
+  if (st && st.dataset.fit !== undefined) {   // Arrange 画面：#stage の枠に収める
+    return Math.max(160, Math.min(st.clientWidth, st.clientHeight * 16 / 9));
+  }
   const pn = document.getElementById('panel');
   const pw = pn && !pn.classList.contains('hide') ? pn.offsetWidth + 20 : 0;
   // S はキャンバスの幅。高さは S × 9/16
@@ -475,10 +484,10 @@ function setSound(on) {
     }
   }
   soundOn = on && !!actx;
-  if (actx) master.gain.setTargetAtTime(soundOn ? 0.9 : 0, actx.currentTime, 0.25);
-  // BGM はひびの音と一緒にオン／オフする
+  if (actx) master.gain.setTargetAtTime(soundOn ? 0.9 * P.se : 0, actx.currentTime, 0.25);
+  // BGM はひびの音と一緒にオン／オフする（Arrange 画面では再生ボタンで別に動かす）
   const bgm = document.getElementById('bgm');
-  if (bgm) {
+  if (bgm && MODE !== 'arrange') {
     bgm.volume = P.bgm;
     if (soundOn) { const pr = bgm.play(); if (pr) pr.catch(() => {}); }
     else bgm.pause();
@@ -488,241 +497,281 @@ function setSound(on) {
 }
 { const snd = document.getElementById('snd'); if (snd) snd.addEventListener('click', e => { e.stopPropagation(); setSound(!soundOn); }); }
 
-// ---------------- 調整パネル ----------------
+// ---------------- データ（patterns/*.json と timeline.json） ----------------
+// パターン：{ app, version: 2, id: "作者_名前", name, author, note, savedAt, params: { hold, smooth, … } }
+// タイムライン：{ app, version: 2, bgm: { file, duration }, mix: { bgm, se }, cues: [{ t, pattern, xfade, memo }] }
+//   t 秒からそのパターンになる。xfade 秒かけて前のパターンから移る（0 ならパッと切り替わる）。
 
-// data-k の名前で P を書き換える。値は表示欄にも出す
-function initPanel() {
-  const inputs = document.querySelectorAll('#panel input[type=range]');
-  const show = el => { const o = el.parentElement.querySelector('output'); if (o) o.textContent = (+el.value).toFixed(el.dataset.d !== undefined ? +el.dataset.d : 2) + (el.dataset.u || ''); };
-  inputs.forEach(el => {
-    el.value = P[el.dataset.k]; show(el);
-    el.addEventListener('input', () => {
-      P[el.dataset.k] = +el.value; show(el);
-      if (el.dataset.k === 'bgm') document.getElementById('bgm').volume = P.bgm;
-      if (el.dataset.k === 'freq') scheduleCreak();   // 頻度を変えたらすぐ次のひびの時刻を決め直す
-    });
-  });
-  // P の値をスライダーと音量に反映する
-  // 外から P を書き換えたとき（タイムライン）にスライダーの表示を合わせる
-  syncPanel = () => inputs.forEach(el => { if (document.activeElement !== el) { el.value = P[el.dataset.k]; show(el); } });
-  const apply = vals => {
-    for (const k in DEFAULTS) if (typeof vals[k] === 'number' && isFinite(vals[k])) P[k] = vals[k];
-    inputs.forEach(el => { el.value = P[el.dataset.k]; show(el); });
-    document.getElementById('bgm').volume = P.bgm;
-    scheduleCreak();
-  };
-  document.getElementById('reset').addEventListener('click', () => apply(DEFAULTS));
-  initPresets(apply);
-  initTimeline();
-  // H キーでパネルを隠す／出す（展示のとき用）
-  window.addEventListener('keydown', e => {
-    if (e.key === 'h' || e.key === 'H') { document.getElementById('panel').classList.toggle('hide'); windowResized(); }
-  });
+const APP = 'Agony of Evolution';
+const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}_[a-z0-9][a-z0-9-]{0,59}$/;
+const patterns = {};   // id → パターン
+let tl = null;         // timeline.json の中身
+let tlOn = false;      // タイムラインで P を動かすとき true
+let serverMode = false;   // serve.py で開いていて、保存できるとき true
+
+async function fetchJSON(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`${url} を読めません（${r.status}）`);
+  return r.json();
 }
 
-// ---------------- プリセット（8つのスロット） ----------------
-// serve.py で開いたとき（http://localhost:8000/index.html）は、フォルダーの parameter.txt に直接読み書きする。
-//   起動時に parameter.txt からスロットを読み込み、スロットに保存するたびに parameter.txt を上書きする。ダイアログは出ない。
-// それ以外（index.html を直接開いたときなど）は、これまでどおりブラウザ（localStorage）に残し、
-//   「テキストに保存」で保存先を選ぶか（Chrome・Edge）、ダウンロードする。
-
-const PRESET_KEY = 'agony-of-evolution-presets';
-const PRESET_FILE = 'parameter.txt';
-const NSLOT = 8;   // スロットの数
-let presets = Array(NSLOT).fill(null);
-let fileHandle = null;
-let serverMode = false;   // serve.py 経由で parameter.txt に書き込めるとき true
-
-function presetText() {
-  return JSON.stringify({ app: 'Agony of Evolution', version: 1, savedAt: new Date().toISOString(), slots: presets }, null, 2) + '\n';
+async function checkServer() {
+  try { serverMode = (await fetch('api/ping', { cache: 'no-store' })).ok; } catch (e) { serverMode = false; }
+  return serverMode;
 }
 
-async function writePresetFile() {
-  if (serverMode) {
-    try {
-      const r = await fetch(PRESET_FILE, { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: presetText() });
-      return r.ok;
-    } catch (e) { console.warn(e); return false; }
+async function loadPattern(id, fresh = false) {
+  if (patterns[id] && !fresh) return patterns[id];
+  try { return (patterns[id] = await fetchJSON(`patterns/${encodeURIComponent(id)}.json`)); }
+  catch (e) { console.warn(e); return null; }
+}
+
+// patterns/index.json：serve.py が保存のたびに作り直す一覧
+async function loadPatternIndex() {
+  try { const v = await fetchJSON('patterns/index.json'); return Array.isArray(v.patterns) ? v.patterns : []; }
+  catch (e) { return []; }
+}
+
+async function loadTimelineData() {
+  const v = await fetchJSON('timeline.json');
+  if (!v || !Array.isArray(v.cues)) throw new Error('timeline.json に cues がありません');
+  v.cues.sort((a, b) => a.t - b.t);
+  v.mix = Object.assign({ bgm: DEFAULTS.bgm, se: DEFAULTS.se }, v.mix);
+  tl = v;
+  await Promise.all([...new Set(v.cues.map(c => c.pattern))].map(id => loadPattern(id)));
+  return v;
+}
+
+// 音量を反映する
+function applyMix() {
+  const bgm = document.getElementById('bgm');
+  if (bgm) bgm.volume = Math.max(0, Math.min(1, P.bgm));
+  if (actx && master) master.gain.setTargetAtTime(soundOn ? 0.9 * P.se : 0, actx.currentTime, 0.05);
+}
+
+// 再生位置 t 秒でのパターンの値。xfade の間は前のパターンからなめらかに移る
+function cueIndexAt(t) {
+  let i = 0;
+  for (let k = 0; k < tl.cues.length; k++) if (tl.cues[k].t <= t) i = k;
+  return i;
+}
+function paramsAt(t) {
+  if (!tl || !tl.cues.length) return null;
+  const i = cueIndexAt(t), c = tl.cues[i];
+  const cur = patterns[c.pattern];
+  if (!cur) return null;
+  const prev = i > 0 && patterns[tl.cues[i - 1].pattern];
+  const xf = +c.xfade || 0;
+  if (!prev || xf <= 0 || t >= c.t + xf || t < c.t) return cur.params;
+  const u = (t - c.t) / xf, e = u * u * (3 - 2 * u);   // なめらかに加速・減速する
+  const out = {};
+  for (const k of PATTERN_KEYS) {
+    const a = num(prev.params[k], DEFAULTS[k]), b = num(cur.params[k], DEFAULTS[k]);
+    out[k] = a + (b - a) * e;
   }
-  if (!fileHandle) return false;
-  try {
-    const w = await fileHandle.createWritable();
-    await w.write(presetText()); await w.close();
-    return true;
-  } catch (e) { console.warn(e); return false; }
+  return out;
+}
+const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
+
+// 毎フレーム、BGM の再生位置からパターンの値を決める。早送り・巻き戻し・ループしても追従する
+function updateTimeline() {
+  if (!tlOn || !tl) return;
+  const bgm = document.getElementById('bgm');
+  const v = paramsAt(bgm ? bgm.currentTime : 0);
+  if (!v) return;
+  const f0 = P.freq;
+  for (const k of PATTERN_KEYS) P[k] = num(v[k], DEFAULTS[k]);
+  if (Math.abs(P.freq - f0) > 0.2 && typeof frameCount === 'number') scheduleCreak();   // 頻度が大きく変わったら次のひびの時刻を決め直す
 }
 
-function downloadPresetFile() {
+// パターンの中身を確かめる。[{ level: 'ok' | 'warn' | 'error', text }] を返す
+function checkPattern(p) {
+  const out = [], add = (level, text) => out.push({ level, text });
+  if (!p || typeof p !== 'object') { add('error', 'JSON のオブジェクトではありません'); return out; }
+  add(p.app === APP && p.version === 2 ? 'ok' : 'warn', p.app === APP && p.version === 2 ? '形式（app・version）が正しい' : '形式（app・version）が違います。中身が合っていれば取り込めます');
+  add(typeof p.id === 'string' && ID_RE.test(p.id) ? 'ok' : 'error', typeof p.id === 'string' && ID_RE.test(p.id) ? `id：${p.id}` : 'id が「作者_名前」（半角の英小文字・数字・ハイフン）の形ではありません');
+  add(typeof p.author === 'string' && p.author.trim() ? 'ok' : 'error', typeof p.author === 'string' && p.author.trim() ? `作者：${p.author}` : '作者名がありません');
+  const ps = p.params;
+  if (!ps || typeof ps !== 'object') { add('error', 'params がありません'); return out; }
+  const unknown = Object.keys(ps).filter(k => !PATTERN_KEYS.includes(k));
+  if (unknown.length) add('error', `知らない項目があります：${unknown.join(', ')}`);
+  const bad = [], missing = [];
+  for (const d of PARAMS) {
+    if (d.mix) continue;
+    const v = ps[d.k];
+    if (v === undefined) missing.push(d.label);
+    else if (typeof v !== 'number' || !isFinite(v) || v < d.min || v > d.max) bad.push(`${d.label}（${v}、範囲は ${d.min}〜${d.max}）`);
+  }
+  if (bad.length) add('error', `スライダーの範囲外の値があります：${bad.join('、')}`);
+  else if (!unknown.length) add('ok', `${PATTERN_KEYS.length - missing.length} 項目すべてスライダーの範囲内`);
+  if (missing.length) add('warn', `足りない項目は初期値で補います：${missing.join('、')}`);
+  return out;
+}
+// 足りない項目を初期値で補い、余計な項目を落とす
+function normalizePattern(p) {
+  const params = {};
+  for (const k of PATTERN_KEYS) params[k] = num(p.params[k], DEFAULTS[k]);
+  return { app: APP, version: 2, id: p.id, name: p.name || p.id, author: p.author, note: p.note || '', savedAt: p.savedAt || new Date().toISOString(), params };
+}
+
+async function postJSON(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify(body) });
+  let v = {};
+  try { v = await r.json(); } catch (e) {}
+  return { ok: r.ok, status: r.status, data: v };
+}
+
+function downloadText(name, text) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([presetText()], { type: 'text/plain' }));
-  a.download = PRESET_FILE;
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-function initPresets(apply) {
-  const status = document.getElementById('pstatus');
-  const say = t => { status.textContent = t; };
-  try { const v = JSON.parse(localStorage.getItem(PRESET_KEY)); if (v && Array.isArray(v.slots)) presets = v.slots.slice(0, NSLOT).concat(Array(NSLOT).fill(null)).slice(0, NSLOT); } catch (e) {}
-  const keep = () => { try { localStorage.setItem(PRESET_KEY, presetText()); } catch (e) {} };
-  const mark = () => document.querySelectorAll('#presets [data-load]').forEach(b => { b.disabled = !presets[+b.dataset.load]; });
-  mark();
+// ---------------- Edit（_index.html）：スライダーでパターンを作る ----------------
+// GitHub Pages でも動く。仲間は「JSON を書き出す」でダウンロードしたファイルを送るだけ。
+// serve.py で開いたときは「patterns/ に保存」で直接保存できる。
 
-  // http で開いているなら（serve.py でも GitHub Pages でも）、起動時に parameter.txt からスロットを読み込む
-  if (location.protocol.startsWith('http')) {
-    fetch(PRESET_FILE, { cache: 'no-store' }).then(async r => {
-      if (!r.ok) return;
-      let v = null;
-      try { v = JSON.parse(await r.text()); } catch (e) {}
-      const slots = v && Array.isArray(v.slots) ? v.slots.slice(0, NSLOT) : [];
-      // 起動時は parameter.txt の値を使う（ブラウザに残っていたスロットより優先）
-      if (slots.length) { presets = slots.concat(Array(NSLOT).fill(null)).slice(0, NSLOT); keep(); mark(); }
-      if (r.headers.get('X-Agony-Save') !== '1') {
-        // GitHub Pages などで開いたとき：保存はブラウザ内だけ。次に開くとまた parameter.txt に戻る
-        if (slots.length) say('parameter.txt を読み込みました');
-        return;
-      }
-      serverMode = true;
-      say('parameter.txt に自動で保存します');
-    }).catch(() => {});
+const WORK_KEY = 'agony-of-evolution-work';     // 作業中の値（ブラウザに残す）
+const AUTHOR_KEY = 'agony-of-evolution-author';  // 作者名
+let syncPanel = () => {};
+
+const slug = s => (s || '').normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+function initEdit() {
+  const box = document.getElementById('sliders'), mixBox = document.getElementById('mix');
+  for (const d of PARAMS) {
+    const lab = document.createElement('label');
+    lab.innerHTML = '<span class="row"><span></span><output></output></span><input type="range">';
+    lab.querySelector('.row span').textContent = d.label;
+    const el = lab.querySelector('input');
+    Object.assign(el, { min: d.min, max: d.max, step: d.step });
+    el.dataset.k = d.k;
+    (d.mix ? mixBox : box).appendChild(lab);
   }
-
-  document.querySelectorAll('#presets [data-save]').forEach(b => b.addEventListener('click', async () => {
-    const i = +b.dataset.save;
-    presets[i] = Object.assign({}, P);
-    keep(); mark();
-    say((await writePresetFile()) ? `スロット${i + 1}に保存し、ファイルにも書き込みました` : `スロット${i + 1}に保存しました`);
+  const inputs = document.querySelectorAll('#panel input[type=range]');
+  const fmt = (k, v) => { const d = PARAMS.find(p => p.k === k); return (+v).toFixed(d.d !== undefined ? d.d : 2) + (d.u || ''); };
+  const show = el => { el.parentElement.querySelector('output').textContent = fmt(el.dataset.k, el.value); };
+  const keep = () => { try { localStorage.setItem(WORK_KEY, JSON.stringify(P)); } catch (e) {} };
+  try { const v = JSON.parse(localStorage.getItem(WORK_KEY)); if (v) for (const k in DEFAULTS) P[k] = num(v[k], P[k]); } catch (e) {}
+  syncPanel = () => inputs.forEach(el => { el.value = P[el.dataset.k]; show(el); });
+  syncPanel();
+  inputs.forEach(el => el.addEventListener('input', () => {
+    P[el.dataset.k] = +el.value; show(el); keep();
+    if (el.dataset.k === 'bgm' || el.dataset.k === 'se') applyMix();
+    if (el.dataset.k === 'freq') scheduleCreak();   // 頻度を変えたらすぐ次のひびの時刻を決め直す
   }));
-  document.querySelectorAll('#presets [data-load]').forEach(b => b.addEventListener('click', () => {
-    const i = +b.dataset.load;
-    if (presets[i]) { apply(presets[i]); say(`スロット${i + 1}を読み込みました`); }
-  }));
+  const apply = vals => {
+    for (const k of PATTERN_KEYS) P[k] = num(vals[k], DEFAULTS[k]);
+    syncPanel(); keep(); scheduleCreak();
+  };
+  document.getElementById('reset').addEventListener('click', () => apply(DEFAULTS));
 
-  // 書き出す：Chrome・Edge では保存先を選び、以後は自動で書き込む。それ以外はダウンロード
-  document.getElementById('pexport').addEventListener('click', async () => {
-    if (serverMode) { say((await writePresetFile()) ? 'parameter.txt に保存しました' : 'parameter.txt に保存できませんでした'); return; }
-    if (window.showSaveFilePicker) {
-      try {
-        fileHandle = await window.showSaveFilePicker({ suggestedName: PRESET_FILE, types: [{ description: 'テキスト', accept: { 'text/plain': ['.txt'] } }] });
-        if (await writePresetFile()) say('ファイルに書き込みました。以後、保存するたびに自動で書き込みます');
-        return;
-      } catch (e) { if (e.name === 'AbortError') return; }
-    }
-    downloadPresetFile(); say(`${PRESET_FILE} をダウンロードしました`);
+  // ---- パターンの書き出し・保存・読み込み ----
+  const author = document.getElementById('pauthor'), pname = document.getElementById('pname');
+  const idOut = document.getElementById('pid'), status = document.getElementById('pstatus');
+  const say = t => { status.textContent = t; };
+  author.value = localStorage.getItem(AUTHOR_KEY) || '';
+  const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`; };
+  let fallbackName = stamp();
+  const currentId = () => slug(author.value) ? `${slug(author.value)}_${slug(pname.value) || fallbackName}` : '';
+  const showId = () => { const id = currentId(); idOut.textContent = id ? `ファイル名：${id}.json` : '作者名（半角英数字）を入れてください'; };
+  author.addEventListener('input', () => { localStorage.setItem(AUTHOR_KEY, author.value); showId(); });
+  pname.addEventListener('input', showId);
+  showId();
+  const build = () => {
+    const id = currentId();
+    if (!id) { say('作者名を半角の英数字で入れてください（ファイル名に使います）'); author.focus(); return null; }
+    const params = {};
+    for (const k of PATTERN_KEYS) params[k] = +(+P[k]).toFixed(4);
+    return { app: APP, version: 2, id, name: pname.value.trim() || id, author: author.value.trim(), note: document.getElementById('pnote').value.trim(), savedAt: new Date().toISOString(), params };
+  };
+
+  document.getElementById('pdownload').addEventListener('click', () => {
+    const p = build(); if (!p) return;
+    downloadText(`${p.id}.json`, JSON.stringify(p, null, 2) + '\n');
+    say(`${p.id}.json をダウンロードしました。このファイルを送ってください`);
   });
 
-  // 読み込む：書き出したテキストファイルからスロットを復元する
+  const save = document.getElementById('psave');
+  save.addEventListener('click', async () => {
+    const p = build(); if (!p) return;
+    let r = await postJSON('api/patterns', { pattern: p, overwrite: false });
+    if (r.status === 409) {
+      if (!confirm(`patterns/${p.id}.json はすでにあります。上書きしますか？`)) { say('保存をやめました'); return; }
+      r = await postJSON('api/patterns', { pattern: p, overwrite: true });
+    }
+    say(r.ok ? `patterns/${p.id}.json に保存しました` : `保存できませんでした：${r.data.error || r.status}`);
+    if (r.ok) { patterns[p.id] = p; refreshList(p.id); }
+  });
+
+  // 一覧から開く（GitHub Pages でも patterns/index.json があれば開ける）
+  const list = document.getElementById('plist');
+  const openPattern = p => {
+    apply(p.params);
+    pname.value = p.name || ''; document.getElementById('pnote').value = p.note || '';
+    // 自分のパターンを開いたら、同じ名前で保存すると上書きになる
+    if (p.author && slug(p.author) === p.id.split('_')[0]) { author.value = p.author; localStorage.setItem(AUTHOR_KEY, p.author); }
+    // 名前が日本語などでファイル名にできないときは、開いたファイルの名前の部分をそのまま使う
+    fallbackName = p.id.split('_').slice(1).join('_');
+    showId();
+  };
+  async function refreshList(sel) {
+    const items = await loadPatternIndex();
+    list.innerHTML = '<option value="">パターンを開く…</option>';
+    for (const it of items) {
+      const o = document.createElement('option');
+      o.value = it.id; o.textContent = `${it.name}（${it.id}）`;
+      list.appendChild(o);
+    }
+    if (sel) list.value = sel;
+  }
+  list.addEventListener('change', async () => {
+    if (!list.value) return;
+    const p = await loadPattern(list.value, true);
+    if (p) { openPattern(p); say(`${p.id} を開きました`); } else say('開けませんでした');
+  });
+  refreshList();
+
   const fin = document.getElementById('pfile');
-  document.getElementById('pimport').addEventListener('click', () => fin.click());
+  document.getElementById('popen').addEventListener('click', () => fin.click());
   fin.addEventListener('change', async () => {
     const f = fin.files[0]; fin.value = '';
     if (!f) return;
     try {
-      const v = JSON.parse(await f.text());
-      if (!v || !Array.isArray(v.slots)) throw new Error('slots がない');
-      presets = v.slots.slice(0, NSLOT).concat(Array(NSLOT).fill(null)).slice(0, NSLOT);
-      keep(); mark(); say(`${f.name} からスロットを読み込みました`);
-    } catch (e) { say('読み込めませんでした（形式が違います）'); }
+      const p = JSON.parse(await f.text());
+      const errs = checkPattern(p).filter(c => c.level === 'error');
+      if (errs.length) { say(`開けませんでした：${errs[0].text}`); return; }
+      openPattern(normalizePattern(p)); say(`${f.name} を開きました`);
+    } catch (e) { say('開けませんでした（JSON として読めません）'); }
+  });
+
+  checkServer().then(ok => {
+    save.hidden = !ok;
+    if (!ok) say('GitHub Pages などで開いています。作ったパターンは「JSON を書き出す」で保存して送ってください');
+  });
+
+  // H キーでパネルを隠す／出す
+  window.addEventListener('keydown', e => {
+    if (e.target.matches('input[type=text], textarea')) return;
+    if (e.key === 'h' || e.key === 'H') { document.getElementById('panel').classList.toggle('hide'); windowResized(); }
   });
 }
 
-// ---------------- タイムライン（BGM に合わせてプリセットを切り替える） ----------------
-// timeline.txt の「開始時刻 プリセット番号」に従い、BGM の再生位置（currentTime）でプリセットを選ぶ。
-// 切り替わるときは P.xfade 秒かけて、今の値から次のプリセットの値へなめらかに移る。
-// 早送り・巻き戻し・ループしても、再生位置から毎フレーム選び直すので追従する。
-
-const TIMELINE_FILE = 'timeline.txt';
-// timeline.txt が読めないとき（index.html を直接開いたときなど）に使う既定値
-const TIMELINE_DEFAULT = '0:00 1\n0:36 2\n2:36 1\n2:54 2\n3:54 1\n';
-const TL_SKIP = { bgm: 1, xfade: 1 };   // タイムラインでは動かさない値（音量と切り替え時間）
-let timeline = [], tlOn = false, tlCur = -1, tlFrom = null, tlTo = null, tlT0 = 0;
-let syncPanel = () => {};
-
-function parseTimeline(text) {
-  const out = [];
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.replace(/#.*/, '').trim();
-    if (!line) continue;
-    const m = line.match(/^(?:(\d+):)?(\d+(?:\.\d+)?)\s+([1-8])$/);
-    if (!m) continue;
-    out.push({ t: (m[1] ? +m[1] * 60 : 0) + +m[2], slot: +m[3] - 1 });
-  }
-  return out.sort((a, b) => a.t - b.t);
-}
-
-const fmtTime = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-
-async function loadTimeline() {
-  let text = null;
-  try {
-    const r = await fetch(TIMELINE_FILE, { cache: 'no-store' });
-    if (r.ok) text = await r.text();
-  } catch (e) {}
-  timeline = parseTimeline(text || TIMELINE_DEFAULT);
-  tlCur = -1;
-  return text !== null;
-}
-
-function initTimeline() {
-  const box = document.getElementById('tlon'), info = document.getElementById('tlinfo');
-  box.addEventListener('change', () => { tlOn = box.checked; tlCur = -1; if (!tlOn) info.textContent = ''; });
-  document.getElementById('tlreload').addEventListener('click', async () => {
-    const ok = await loadTimeline();
-    info.textContent = ok ? `timeline.txt を読み込みました（${timeline.length} 区間）` : 'timeline.txt を読めないので既定のタイムラインを使います';
-  });
-  loadTimeline();
-}
-
-function updateTimeline() {
-  if (!tlOn || !timeline.length) return;
-  const bgm = document.getElementById('bgm');
-  const now = bgm ? bgm.currentTime : 0;
-  // 今の再生位置を含む区間を探す
-  let idx = 0;
-  for (let i = 0; i < timeline.length; i++) if (timeline[i].t <= now) idx = i;
-  const slot = timeline[idx].slot;
-  const target = presets[slot];
-  if (idx !== tlCur) {
-    tlCur = idx;
-    if (target) { tlFrom = Object.assign({}, P); tlTo = target; tlT0 = millis(); }
-  }
-  if (tlFrom && tlTo) {
-    const u = P.xfade > 0 ? Math.min(1, (millis() - tlT0) / (P.xfade * 1000)) : 1;
-    const e = u * u * (3 - 2 * u);   // なめらかに加速・減速する
-    for (const k in DEFAULTS) {
-      if (TL_SKIP[k] || typeof tlTo[k] !== 'number') continue;
-      P[k] = tlFrom[k] + (tlTo[k] - tlFrom[k]) * e;
-    }
-    if (u >= 1) { tlFrom = tlTo = null; }   // 移り終えたら、次の区間までは手で動かしてもよい
-  }
-  if (frameCount % 10 === 0) {
-    syncPanel();
-    const next = timeline[idx + 1];
-    const info = document.getElementById('tlinfo');
-    if (info) info.textContent =
-      `♪ ${fmtTime(now)}　プリセット${slot + 1}${target ? '' : '（空）'}` + (next ? `　次は ${fmtTime(next.t)} からプリセット${next.slot + 1}` : '');
-  }
-}
-
-// ---------------- 完成版（UI なし） ----------------
-// 起動時に parameter.txt（プリセット）と timeline.txt を読み込み、タイムラインに従って動く。
+// ---------------- Play（index.html、完成版・UI なし） ----------------
+// 起動時に timeline.json と、そこに出てくるパターンを読み込み、BGM の再生位置に合わせて動く。
 // 音はブラウザの決まりで、画面を一度クリック／タップしたときに BGM と一緒に始まる。F キーで全画面。
 
-async function initFinal() {
+async function initPlay() {
   try {
-    const r = await fetch(PRESET_FILE, { cache: 'no-store' });
-    if (r.ok) {
-      const v = JSON.parse(await r.text());
-      if (v && Array.isArray(v.slots)) presets = v.slots.slice(0, NSLOT).concat(Array(NSLOT).fill(null)).slice(0, NSLOT);
-    }
-  } catch (e) { console.warn('parameter.txt を読めませんでした。serve.py（start.command）で開いてください', e); }
-  await loadTimeline();
-  // 最初の区間のプリセットを、切り替えの時間をかけずにそのまま使う
-  const first = timeline.length && presets[timeline[0].slot];
-  if (first) for (const k in DEFAULTS) if (typeof first[k] === 'number') P[k] = first[k];
-  const bgm = document.getElementById('bgm');
-  if (bgm) bgm.volume = P.bgm;
-  tlOn = true; tlCur = 0; tlFrom = tlTo = null;
+    await loadTimelineData();
+    P.bgm = num(tl.mix.bgm, P.bgm); P.se = num(tl.mix.se, P.se);
+    const v = paramsAt(0);
+    if (v) for (const k of PATTERN_KEYS) P[k] = num(v[k], P[k]);
+    tlOn = true;
+  } catch (e) { console.warn('timeline.json を読めませんでした。serve.py（start.command）か GitHub Pages で開いてください', e); }
+  applyMix();
   if (typeof frameCount === 'number') scheduleCreak();   // p5 の準備がまだなら、setup() で決まる
   window.addEventListener('keydown', e => {
     if (e.key === 'f' || e.key === 'F') {
@@ -731,4 +780,6 @@ async function initFinal() {
   });
 }
 
-if (document.getElementById('panel')) initPanel(); else initFinal();
+if (MODE === 'edit') initEdit();
+else if (MODE === 'play') initPlay();
+// arrange は arrange.js が動かす

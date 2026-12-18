@@ -1,0 +1,44 @@
+{
+  "app": "Agony of Evolution",
+  "version": 2,
+  "bgm": {
+    "file": "4_Wataru_Iwata (Meta-polyphonic remix)_M.wav",
+    "duration": 261.8
+  },
+  "mix": {
+    "bgm": 0.24,
+    "se": 1
+  },
+  "cues": [
+    {
+      "t": 0,
+      "pattern": "applepie_slot1",
+      "xfade": 0,
+      "memo": "静か"
+    },
+    {
+      "t": 36,
+      "pattern": "applepie_slot2",
+      "xfade": 3,
+      "memo": "激しい（回転するようなピアノ）"
+    },
+    {
+      "t": 156,
+      "pattern": "applepie_slot1",
+      "xfade": 3,
+      "memo": "静か"
+    },
+    {
+      "t": 174,
+      "pattern": "applepie_slot2",
+      "xfade": 3,
+      "memo": "激しい"
+    },
+    {
+      "t": 205,
+      "pattern": "applepie_slot1",
+      "xfade": 3,
+      "memo": "静か（ラスト 4:22 まで）"
+    }
+  ]
+}

@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Becoming — at the edge of chaos（調整版）</title>
+<title>Becoming — at the edge of chaos（Edit：パターンを作る）</title>
 <style>
-/* 描画画面の右側に調整パネルを置き、BGM を流す。H キーでパネルを隠せる。 */
+/* Edit：描画画面の右側に調整パネルを置き、BGM を流す。H キーでパネルを隠せる。
+   スライダーは sketch.js の PARAMS から作る。作ったパターンは JSON に書き出す（serve.py なら patterns/ に保存）。 */
 :root{color-scheme:dark}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#08090D;overflow:hidden}
@@ -24,17 +25,18 @@ canvas{display:block;touch-action:none;user-select:none;-webkit-user-select:none
 #panel output{font-family:monospace;opacity:.8;white-space:nowrap;margin-left:8px}
 #panel input[type=range]{width:100%;accent-color:#dfe6f2}
 #panel .hint{margin-top:10px;font-size:11px;opacity:.55}
-#timeline{margin-top:12px;padding-top:8px;border-top:1px solid rgba(220,230,245,.2)}
-#timeline .ptitle{opacity:.8;margin-bottom:4px}
-#timeline label.check{display:flex;align-items:center;gap:6px;cursor:pointer}
-#timeline .prow{display:flex;margin-top:6px}
-#timeline button{flex:1;padding:4px 8px;font:inherit;font-size:12px;color:#dfe6f2;background:transparent;border:1px solid rgba(220,230,245,.45);border-radius:14px;cursor:pointer}
-#presets{margin-top:12px;padding-top:8px;border-top:1px solid rgba(220,230,245,.2)}
-#presets .ptitle{opacity:.8;margin-bottom:4px}
-#presets .prow{display:flex;align-items:center;gap:6px;margin-top:6px}
-#presets .prow span{width:14px;font-family:monospace;opacity:.8}
-#presets button{flex:1;padding:4px 8px;font:inherit;font-size:12px;color:#dfe6f2;background:transparent;border:1px solid rgba(220,230,245,.45);border-radius:14px;cursor:pointer}
-#presets button:disabled{opacity:.3;cursor:default}
+#pattern{margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid rgba(220,230,245,.2)}
+#pattern .ptitle,details+details summary{opacity:.8;margin-bottom:4px}
+#panel details+details{margin-top:12px;padding-top:8px;border-top:1px solid rgba(220,230,245,.2)}
+#pattern .prow{display:flex;gap:6px;margin-top:8px}
+#pattern button{flex:1;min-height:32px;padding:4px 8px;font:inherit;font-size:12px;color:#dfe6f2;background:transparent;border:1px solid rgba(220,230,245,.45);border-radius:16px;cursor:pointer}
+#pattern button[hidden]{display:none}
+#pattern .field{display:flex;flex-direction:column;gap:2px;margin-top:8px;font-size:12px;opacity:.9}
+#pattern input[type=text],#pattern select{width:100%;padding:5px 8px;font:inherit;font-size:12px;color:#dfe6f2;background:#0d0f14;border:1px solid rgba(220,230,245,.3);border-radius:6px}
+#pattern select{margin-top:2px}
+.modes{display:flex;gap:4px;margin-bottom:10px;padding:3px;border:1px solid rgba(220,230,245,.25);border-radius:9px}
+.modes a{flex:1;text-align:center;padding:4px 0;border-radius:6px;color:#aab3c2;text-decoration:none;font-size:12px}
+.modes a[aria-current]{background:rgba(220,230,245,.16);color:#fff}
 #reset{margin-top:10px;padding:4px 12px;font:inherit;color:#dfe6f2;background:transparent;border:1px solid rgba(220,230,245,.45);border-radius:14px;cursor:pointer}
 /* 左下のクレジット（小さくグレー）。タイトルは GitHub のリポジトリーへのリンク */
 #credit{position:fixed;left:16px;bottom:12px;z-index:5;font:11px/1.5 system-ui,-apple-system,"Helvetica Neue",sans-serif;color:#7c8290;letter-spacing:.02em}
@@ -43,69 +45,36 @@ canvas{display:block;touch-action:none;user-select:none;-webkit-user-select:none
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@500&display=swap">
 </head>
-<body>
+<body data-mode="edit">
 <main id="stage"></main>
 
 <div id="panel">
+  <nav class="modes" aria-label="画面">
+    <a href="_index.html" aria-current="page">Edit</a><a href="arrange.html">Arrange</a><a href="index.html">Play</a>
+  </nav>
+  <div id="pattern">
+    <div class="ptitle">パターン</div>
+    <select id="plist" aria-label="パターンを開く"><option value="">パターンを開く…</option></select>
+    <label class="field">作者名（半角英数字）<input type="text" id="pauthor" autocomplete="off" spellcheck="false" placeholder="例：applepie"></label>
+    <label class="field">パターン名<input type="text" id="pname" autocomplete="off" placeholder="例：静か"></label>
+    <label class="field">メモ<input type="text" id="pnote" autocomplete="off" placeholder="例：BGM の静かな部分用"></label>
+    <div id="pid" class="hint"></div>
+    <div class="prow"><button type="button" id="pdownload">JSON を書き出す</button><button type="button" id="popen">JSON を開く</button></div>
+    <div class="prow"><button type="button" id="psave" hidden>patterns/ に保存</button></div>
+    <input type="file" id="pfile" accept=".json,application/json" hidden>
+    <div id="pstatus" class="hint" role="status"></div>
+  </div>
   <details open>
     <summary>パラメーター</summary>
-    <label><span class="row">ヒビが消えるまでの時間<output></output></span>
-      <input type="range" data-k="hold" data-d="1" data-u=" 秒" min="0" max="30" step="0.5"></label>
-    <label><span class="row">ヒビのなめらかさ<output></output></span>
-      <input type="range" data-k="smooth" min="0" max="2" step="0.05"></label>
-    <label><span class="row">ヒビの長さ<output></output></span>
-      <input type="range" data-k="len" data-u=" 倍" min="0.1" max="4" step="0.05"></label>
-    <label><span class="row">ヒビの分岐の多さ<output></output></span>
-      <input type="range" data-k="branch" data-u=" 倍" min="0" max="3" step="0.05"></label>
-    <label><span class="row">ヒビの根元の太さ<output></output></span>
-      <input type="range" data-k="root" data-u=" 倍" min="1" max="3" step="0.05"></label>
-    <label><span class="row">ヒビが伸びるスピード<output></output></span>
-      <input type="range" data-k="grow" data-u=" 倍" min="0.1" max="5" step="0.05"></label>
-    <label><span class="row">ヒビが縮むスピード<output></output></span>
-      <input type="range" data-k="shrink" data-u=" 倍" min="0.1" max="10" step="0.1"></label>
-    <label><span class="row">消えるときのばらつき<output></output></span>
-      <input type="range" data-k="vary" min="0" max="1" step="0.01"></label>
-    <label><span class="row">消えながら細く・薄く<output></output></span>
-      <input type="range" data-k="fade" min="0" max="1" step="0.01"></label>
-    <label><span class="row">自動でヒビが入る頻度<output></output></span>
-      <input type="range" data-k="freq" data-u=" 倍" min="0.1" max="5" step="0.05"></label>
-    <label><span class="row">◯の縁からの散らばり<output></output></span>
-      <input type="range" data-k="spread" data-d="0" min="10" max="500" step="5"></label>
-    <label><span class="row">ヒビとヒビの最短間隔<output></output></span>
-      <input type="range" data-k="gap" data-d="1" data-u=" 秒" min="0" max="6" step="0.1"></label>
-    <label><span class="row">◯の線の太さ<output></output></span>
-      <input type="range" data-k="ring" min="0" max="6" step="0.1"></label>
-    <label><span class="row">◯の細かな揺らぎ<output></output></span>
-      <input type="range" data-k="wobble" data-u=" 倍" min="0" max="2" step="0.05"></label>
-    <label><span class="row">◯が歪むときのギザギザ度<output></output></span>
-      <input type="range" data-k="jag" data-u=" 倍" min="0" max="5" step="0.05"></label>
-    <label><span class="row">BGM の音量<output></output></span>
-      <input type="range" data-k="bgm" min="0" max="1" step="0.01"></label>
+    <div id="sliders"></div>
     <button id="reset" type="button">初期値に戻す</button>
-    <div id="timeline">
-      <div class="ptitle">タイムライン（BGM に合わせて切り替え）</div>
-      <label class="check"><input type="checkbox" id="tlon"> BGM に合わせてプリセットを切り替える</label>
-      <label><span class="row">切り替えにかける時間<output></output></span>
-        <input type="range" data-k="xfade" data-d="1" data-u=" 秒" min="0" max="15" step="0.5"></label>
-      <div class="prow"><button type="button" id="tlreload">タイムラインを再読込</button></div>
-      <div id="tlinfo" class="hint"></div>
-    </div>
-    <div id="presets">
-      <div class="ptitle">プリセット</div>
-      <div class="prow"><span>1</span><button type="button" data-save="0">保存</button><button type="button" data-load="0">読込</button></div>
-      <div class="prow"><span>2</span><button type="button" data-save="1">保存</button><button type="button" data-load="1">読込</button></div>
-      <div class="prow"><span>3</span><button type="button" data-save="2">保存</button><button type="button" data-load="2">読込</button></div>
-      <div class="prow"><span>4</span><button type="button" data-save="3">保存</button><button type="button" data-load="3">読込</button></div>
-      <div class="prow"><span>5</span><button type="button" data-save="4">保存</button><button type="button" data-load="4">読込</button></div>
-      <div class="prow"><span>6</span><button type="button" data-save="5">保存</button><button type="button" data-load="5">読込</button></div>
-      <div class="prow"><span>7</span><button type="button" data-save="6">保存</button><button type="button" data-load="6">読込</button></div>
-      <div class="prow"><span>8</span><button type="button" data-save="7">保存</button><button type="button" data-load="7">読込</button></div>
-      <div class="prow"><button type="button" id="pexport">テキストに保存</button><button type="button" id="pimport">テキストを読込</button></div>
-      <input type="file" id="pfile" accept=".txt,.json,text/plain" hidden>
-      <div id="pstatus" class="hint"></div>
-    </div>
-    <div class="hint">H キーでパネルを隠す／出す</div>
   </details>
+  <details open>
+    <summary>音量（試聴用）</summary>
+    <div id="mix"></div>
+    <div class="hint">本番の音量は Arrange 画面で決めて timeline.json に保存します</div>
+  </details>
+  <div class="hint">H キーでパネルを隠す／出す</div>
 </div>
 
 <div class="cap"><span>タップでひびが走る<button id="snd" type="button">音を出す</button></span></div>

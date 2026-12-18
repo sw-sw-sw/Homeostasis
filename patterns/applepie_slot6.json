@@ -1,0 +1,26 @@
+{
+  "app": "Agony of Evolution",
+  "version": 2,
+  "id": "applepie_slot6",
+  "name": "slot6",
+  "author": "applepie",
+  "note": "parameter.txt のスロット6から移行",
+  "savedAt": "2026-12-13T14:46:33.148Z",
+  "params": {
+    "hold": 0.5,
+    "smooth": 0,
+    "len": 4,
+    "grow": 1,
+    "shrink": 1,
+    "freq": 1,
+    "spread": 90,
+    "gap": 1.5,
+    "branch": 0.6,
+    "root": 1.75,
+    "vary": 0.6,
+    "fade": 0.67,
+    "ring": 0.2,
+    "jag": 1,
+    "wobble": 1.2
+  }
+}
