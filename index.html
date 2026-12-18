@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Becoming — at the edge of chaos</title>
 <style>
-/* 完成版。調整パネルなし。parameter.txt と timeline.txt を起動時に読み込んで動く（調整は _index.html で）。
+/* Play（完成版）。調整パネルなし。timeline.json と patterns/ を起動時に読み込んで動く（パターン作りは _index.html、並べるのは arrange.html）。
    画面いっぱいに 16:9 のキャンバスを中央に置く。クリック／タップで音が始まる。F キーで全画面。 */
 :root{color-scheme:dark}
 *{box-sizing:border-box}
@@ -19,7 +19,7 @@ canvas{display:block;touch-action:none;user-select:none;-webkit-user-select:none
 #credit a:hover{color:#aab0bd}
 </style>
 </head>
-<body>
+<body data-mode="play">
 <main id="stage"></main>
 <div id="credit"><a id="repo" href="https://github.com/cosmotechnics-lab/agony_of_evolution" target="_blank" rel="noopener">Becoming — at the edge of chaos</a>, 2026</div>
 <script>

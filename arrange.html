@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Becoming — at the edge of chaos（Arrange：BGM に並べる）</title>
+<style>
+/* Arrange：BGM の波形の上にパターンを並べ、timeline.json に保存する。serve.py（tune.command）で開く。
+   左：パターンライブラリ（patterns/）　中央：プレビュー　右：選んだキューの設定　下：タイムライン */
+:root{color-scheme:dark;--bg:#0B0C10;--panel:#101217;--line:#262A33;--line2:#3A4150;--text:#D7DCE5;--muted:#A9B1BF;--dim:#8A93A3}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.5 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #DFE6F2;outline-offset:2px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace}
+#app{display:grid;height:100%;grid-template-rows:52px minmax(0,1fr) 270px;grid-template-columns:280px minmax(0,1fr) 300px;grid-template-areas:"head head head" "lib main insp" "tl tl tl"}
+header{grid-area:head;display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{margin:0;font-size:14px;font-weight:700;white-space:nowrap}
+.modes{display:flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+.modes a{padding:5px 14px;border-radius:6px;color:var(--muted);text-decoration:none}
+.modes a[aria-current]{background:#2A3140;color:#fff}
+.grow{flex:1}
+#status{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dirty{color:#F0A36A;font-size:12px;white-space:nowrap}
+.btn{height:34px;padding:0 16px;border:1px solid var(--line2);border-radius:17px;background:transparent;white-space:nowrap}
+.btn.primary{border:0;background:#D7DCE5;color:#0B0C10;font-weight:700}
+.btn:disabled{opacity:.4;cursor:default}
+/* ライブラリ */
+#lib{grid-area:lib;display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--panel)}
+#lib .top{padding:12px 14px 10px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{height:28px;padding:0 11px;border-radius:14px;border:1px solid var(--line2);background:transparent;color:var(--muted);font-size:12px}
+.chip[aria-pressed=true]{background:#2A3140;border-color:#2A3140;color:#fff}
+#author{height:28px;border-radius:14px;border:1px solid var(--line2);background:transparent;color:var(--muted);font-size:12px;padding:0 8px}
+#libList{flex:1;min-height:0;overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:2px;margin:0;list-style:none}
+.item{display:flex;align-items:center;gap:10px;width:100%;padding:6px 8px;border:1px solid transparent;border-radius:8px;background:transparent;text-align:left}
+.item:hover{background:#161921}
+.item[aria-selected=true]{border-color:#5E6A80;background:#1A1E27}
+.item canvas{flex:none;width:44px;height:44px;border-radius:6px;background:#08090D}
+.item .nm{display:flex;flex-direction:column;min-width:0;flex:1}
+.item .nm b{font-weight:500;color:#E8ECF2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .nm span{font-size:11px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none}
+.badge{font-size:11px;padding:1px 8px;border-radius:10px;white-space:nowrap;color:var(--dim);border:1px solid var(--line2)}
+.badge.on{background:#2A3140;border-color:#2A3140;color:#E8ECF2}
+#drop{margin:0 8px 8px;padding:10px 12px;border:1px dashed #5E6A80;border-radius:8px;color:var(--muted);font-size:12px;display:flex;flex-direction:column;gap:8px}
+#drop.over{border-color:#DFE6F2;background:#161921}
+#lib .foot{padding:8px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+/* プレビュー */
+main{grid-area:main;display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;padding:12px}
+#stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+#stage canvas{display:block;border:1px solid var(--line);border-radius:6px;touch-action:none;user-select:none;-webkit-user-select:none}
+#now{color:#C9D2E0;font-size:12px;text-align:center;min-height:18px}
+/* キューの設定 */
+#insp{grid-area:insp;border-left:1px solid var(--line);background:var(--panel);padding:14px 16px;display:flex;flex-direction:column;gap:12px;overflow-y:auto}
+#insp h2{margin:0;font-size:14px}
+.lbl{font-size:12px;color:var(--muted);margin-bottom:4px;display:block}
+.field{width:100%;height:34px;padding:0 10px;border:1px solid var(--line2);border-radius:8px;background:var(--bg)}
+.seg{display:flex;gap:4px;padding:3px;background:var(--bg);border:1px solid var(--line);border-radius:9px}
+.seg button{flex:1;height:32px;border:0;border-radius:6px;background:transparent;color:var(--muted)}
+.seg button[aria-pressed=true]{background:#2A3140;color:#fff;font-weight:500}
+input[type=range]{width:100%;accent-color:#DFE6F2}
+#diff{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#diff div{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid #1C2029}
+#diff div:last-child{border-bottom:0;color:var(--dim);font-size:12px}
+#empty{color:var(--muted);font-size:12px}
+/* タイムライン */
+#tl{grid-area:tl;border-top:1px solid var(--line);background:#0E1015;padding:10px 20px 12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+#tl .bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#play{width:38px;height:38px;border-radius:19px;border:0;background:#D7DCE5;color:#0B0C10;display:flex;align-items:center;justify-content:center}
+#time{font-size:15px;color:#fff;min-width:120px}
+#time span{color:var(--dim)}
+.mix{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.mix input{width:100px}
+.mix output{min-width:34px;color:#E8ECF2}
+.keys{font-size:12px;color:var(--dim)}
+#tlwrap{position:relative;flex:1;min-height:0}
+#tlc{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+dialog{width:520px;max-width:calc(100vw - 40px);background:#12141A;color:var(--text);border:1px solid var(--line2);border-radius:12px;padding:22px}
+dialog::backdrop{background:rgba(5,6,9,.72)}
+dialog h2{margin:0 0 2px;font-size:16px;color:#fff}
+#checks{list-style:none;margin:14px 0;padding:0;border:1px solid var(--line);border-radius:8px}
+#checks li{display:flex;gap:10px;padding:8px 12px;border-bottom:1px solid #1C2029}
+#checks li:last-child{border-bottom:0}
+#checks .ok::before{content:"✓";color:#8FD0A0}
+#checks .warn::before{content:"!";color:#F0A36A;font-weight:700}
+#checks .error::before{content:"×";color:#F28B82;font-weight:700}
+#checks li::before{flex:none;width:12px;text-align:center}
+.acts{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+</style>
+</head>
+<body data-mode="arrange">
+<div id="app">
+<header>
+  <h1>Agony of Evolution</h1>
+  <nav class="modes" aria-label="画面"><a href="_index.html">Edit</a><a href="arrange.html" aria-current="page">Arrange</a><a href="index.html">Play</a></nav>
+  <div class="grow"></div>
+  <div id="status" role="status"></div>
+  <div id="dirty" hidden>● 未保存の変更</div>
+  <button type="button" class="btn primary" id="save">timeline.json に保存</button>
+</header>
+
+<aside id="lib" aria-label="パターンライブラリ">
+  <div class="top">
+    <div class="row"><b>パターンライブラリ</b><span class="mono" id="libCount" style="font-size:11px;color:var(--dim)"></span></div>
+    <div class="chips" role="group" aria-label="絞り込み">
+      <button type="button" class="chip" data-f="all" aria-pressed="true">すべて</button>
+      <button type="button" class="chip" data-f="used" aria-pressed="false">使用中</button>
+      <button type="button" class="chip" data-f="unused" aria-pressed="false">未使用</button>
+      <select id="author" aria-label="作者で絞り込む"><option value="">作者：すべて</option></select>
+    </div>
+  </div>
+  <ul id="libList" role="listbox" aria-label="パターン"></ul>
+  <div id="drop">
+    <span>仲間の JSON をここにドロップ（確認してから patterns/ に保存）</span>
+    <button type="button" class="btn" id="importBtn">JSON を取り込む…</button>
+    <input type="file" id="importFile" accept=".json,application/json" multiple hidden>
+  </div>
+  <div class="foot">クリックで選ぶ → M でキューを打つ／タイムラインへドラッグ／Enter で選択中のキューに適用</div>
+</aside>
+
+<main>
+  <div id="stage" data-fit></div>
+  <div id="now" class="mono"></div>
+</main>
+
+<aside id="insp" aria-label="キューの設定">
+  <div id="empty">タイムラインのキューをクリックすると、ここで設定できます。再生中に M を押すと、その位置にキューを打てます。</div>
+  <div id="cueBox" hidden>
+    <div class="row" style="margin-bottom:10px"><h2 id="cueNum">キュー</h2><input id="cueTime" class="field mono" style="width:110px;text-align:right" aria-label="開始時刻（分:秒）"></div>
+    <label class="lbl" for="cuePat">パターン</label>
+    <select id="cuePat" class="field"></select>
+    <div style="margin-top:12px"><span class="lbl">切り替え方</span>
+      <div class="seg" role="group" aria-label="切り替え方"><button type="button" id="cut">パッと切替</button><button type="button" id="fade">補間する</button></div>
+    </div>
+    <label id="xfRow" style="display:block;margin-top:8px"><span class="row lbl" style="display:flex"><span>補間にかける時間</span><output id="xfOut" class="mono" style="color:#E8ECF2"></output></span>
+      <input type="range" id="xf" min="0.5" max="20" step="0.5"></label>
+    <label class="lbl" for="memo" style="margin-top:12px">メモ</label>
+    <input id="memo" class="field" autocomplete="off">
+    <span class="lbl" style="margin-top:12px">前のパターンから変わる値</span>
+    <div id="diff"></div>
+    <div class="row" style="margin-top:14px"><button type="button" class="btn" id="playFrom" style="flex:1">▶ ここから再生</button><button type="button" class="btn" id="delCue">削除</button></div>
+  </div>
+</aside>
+
+<section id="tl" aria-label="タイムライン">
+  <div class="bar">
+    <button type="button" id="play" aria-label="再生"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path id="playIcon" d="M3 1.5 L12 7 L3 12.5 Z" fill="currentColor"/></svg></button>
+    <div id="time" class="mono">0:00.0 <span>/ 0:00</span></div>
+    <button type="button" class="chip" id="loop" aria-pressed="false">選択区間をループ</button>
+    <button type="button" class="chip" id="addCue">＋ キューを打つ（M）</button>
+    <div class="grow"></div>
+    <label class="mix">BGM<input type="range" id="mixBgm" min="0" max="1" step="0.01"><output id="mixBgmOut" class="mono"></output></label>
+    <label class="mix">効果音<input type="range" id="mixSe" min="0" max="1" step="0.01"><output id="mixSeOut" class="mono"></output></label>
+    <div class="keys">Space 再生　M キュー　← → 前後　Delete 削除　L ループ　⌘S 保存</div>
+  </div>
+  <div id="tlwrap"><canvas id="tlc" aria-label="タイムライン。クリックでその位置へ移動、キューをクリックで選択、ドラッグで時刻を動かす"></canvas></div>
+</section>
+</div>
+
+<dialog id="imp">
+  <h2>パターンを取り込む</h2>
+  <div id="impFile" class="mono" style="font-size:12px;color:var(--muted)"></div>
+  <ul id="checks"></ul>
+  <div id="impTo" class="mono" style="font-size:12px;color:var(--muted)"></div>
+  <div class="acts">
+    <button type="button" class="btn" id="impCancel">キャンセル</button>
+    <button type="button" class="btn" id="impOver" hidden>上書き</button>
+    <button type="button" class="btn primary" id="impOk">保存</button>
+  </div>
+</dialog>
+
+<audio id="bgm" src="4_Wataru_Iwata%20(Meta-polyphonic%20remix)_M.wav" preload="auto"></audio>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
+<script src="sketch.js"></script>
+<script src="arrange.js"></script>
+</body>
+</html>
