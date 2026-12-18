@@ -1,0 +1,46 @@
+{
+  "app": "Agony of Evolution",
+  "version": 2,
+  "patterns": [
+    {
+      "id": "applepie_slot1",
+      "name": "静か",
+      "author": "applepie"
+    },
+    {
+      "id": "applepie_slot2",
+      "name": "激しい",
+      "author": "applepie"
+    },
+    {
+      "id": "applepie_slot3",
+      "name": "slot3",
+      "author": "applepie"
+    },
+    {
+      "id": "applepie_slot4",
+      "name": "slot4",
+      "author": "applepie"
+    },
+    {
+      "id": "applepie_slot5",
+      "name": "slot5",
+      "author": "applepie"
+    },
+    {
+      "id": "applepie_slot6",
+      "name": "slot6",
+      "author": "applepie"
+    },
+    {
+      "id": "applepie_slot7",
+      "name": "slot7",
+      "author": "applepie"
+    },
+    {
+      "id": "applepie_slot8",
+      "name": "slot8",
+      "author": "applepie"
+    }
+  ]
+}

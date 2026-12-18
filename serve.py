@@ -107,7 +107,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*args, directory=HERE, **kwargs)
 
     def end_headers(self):
-        if self.path.split("?")[0].endswith(".json"):
+        # 音声以外（html・js・json）は毎回読み直させる。古い sketch.js がブラウザに残ると画面が崩れるため
+        if not self.path.split("?")[0].lower().endswith((".wav", ".mp3")):
             self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
